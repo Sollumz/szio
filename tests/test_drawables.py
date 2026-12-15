@@ -164,3 +164,47 @@ def test_txd_load_native_texture_with_undersized_mips(target_version: AssetVersi
     loaded_dds = DdsFile.from_buffer(bytearray(loaded_txd.textures["test_tex"].data.read_bytes()))
     assert loaded_dds.resolution == (24, 24)
     assert loaded_dds.header.dwMipMapCount == 2
+
+
+@skip_if_no_native_backend
+@pytest.mark.parametrize("target_version", (AssetVersion.GEN8, AssetVersion.GEN9))
+def test_drawable_skeleton_bone_inverse_offset_roundtrip(target_version: AssetVersion, tmp_path: Path):
+    """The inverse offset of the bones (e.g. vehicle mods store the inverse of their attach bone position) must be preserved."""
+    from szio.types import Quaternion, Vector
+    from szio.gta5 import SkelBone, SkelBoneFlags, Skeleton
+
+    def make_bone(name: str, tag: int, parent_index: int, inverse_offset: Vector | None) -> SkelBone:
+        return SkelBone(
+            name=name,
+            tag=tag,
+            flags=SkelBoneFlags(0),
+            position=Vector((0.0, 0.0, 0.0)),
+            rotation=Quaternion((1.0, 0.0, 0.0, 0.0)),
+            scale=Vector((1.0, 1.0, 1.0)),
+            parent_index=parent_index,
+            translation_limit=None,
+            rotation_limit=None,
+            inverse_offset=inverse_offset,
+        )
+
+    drw = AssetDrawable()
+    drw.shader_group = ShaderGroup(
+        shaders=[
+            ShaderInst(name="default", preset_filename="default.sps", render_bucket=RenderBucket.OPAQUE, parameters=[])
+        ],
+        embedded_textures={},
+    )
+    drw.skeleton = Skeleton(
+        [
+            make_bone("root", 0, -1, Vector((0.0, -1.5788, -0.2184))),
+            make_bone("child", 1, 0, None),
+        ]
+    )
+
+    save_asset(drw, [AssetTarget(AssetFormat.NATIVE, target_version)], tmp_path, "test")
+    loaded = try_load_asset(tmp_path / "test.ydr")
+
+    root, child = loaded.skeleton.bones
+    assert root.inverse_offset is not None
+    assert tuple(root.inverse_offset) == pytest.approx((0.0, -1.5788, -0.2184), abs=1e-5)
+    assert child.inverse_offset is None

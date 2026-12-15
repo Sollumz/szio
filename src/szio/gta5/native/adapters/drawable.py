@@ -197,6 +197,8 @@ def _load_skeleton_native(d: pmg8.Drawable) -> Skeleton | None:
         px, py, pz, _ = b.default_translation
         rx, ry, rz, rw = b.default_rotation
         sx, sy, sz, _ = b.default_scale
+        ix, iy, iz, _ = b.cumulative_inverse_offset[3]
+        inverse_offset = Vector((ix, iy, iz)) if (ix or iy or iz) else None
         bones.append(
             SkelBone(
                 name=b.name,
@@ -208,6 +210,7 @@ def _load_skeleton_native(d: pmg8.Drawable) -> Skeleton | None:
                 parent_index=parent_index,
                 translation_limit=_map_translation_limit(b.translation_limit),
                 rotation_limit=_map_rotation_limit(b.rotation_limit),
+                inverse_offset=inverse_offset,
             )
         )
         for c in b.children:
@@ -427,7 +430,10 @@ def _save_skeleton_native(skel: Skeleton | None, d: pmg8.Drawable | pmg9.Drawabl
         bones_by_parent[bone.parent_index].append(bone)
         index_by_bone[id(bone)] = i
 
+    inverse_offsets = []  # in hierarchy traversal order (parent before children)
+
     def _build_hierarchy(bone: SkelBone) -> pm.Bone:
+        inverse_offsets.append(bone.inverse_offset)
         native_bone = _convert_bone(bone)
         for child_bone in bones_by_parent[index_by_bone[id(bone)]]:
             child_native_bone = _build_hierarchy(child_bone)
@@ -439,6 +445,20 @@ def _save_skeleton_native(skel: Skeleton | None, d: pmg8.Drawable | pmg9.Drawabl
     s = pm.Skeleton()
     s.root_bone = _build_hierarchy(bones_by_parent[-1][0])
     d.skeleton = s
+
+    # The cumulative inverse offset only exists on the skeleton bones owned by the drawable, not on the bones we created
+    # above, so it has to be set after assigning the skeleton. Same traversal order as `_build_hierarchy`.
+    def _set_inverse_offsets(native_bone, it):
+        io = next(it)
+        if io is not None:
+            m = native_bone.cumulative_inverse_offset
+            m[3] = pma.Vector4f(io[0], io[1], io[2], 0.0)
+            native_bone.cumulative_inverse_offset = m
+        for child in native_bone.children:
+            _set_inverse_offsets(child, it)
+
+    if any(io is not None for io in inverse_offsets):
+        _set_inverse_offsets(d.skeleton.root_bone, iter(inverse_offsets))
     d.include_joint_data = has_any_limits
 
 

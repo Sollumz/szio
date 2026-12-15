@@ -52,6 +52,12 @@ class SkelBone:
     parent_index: int
     translation_limit: SkelBoneTranslationLimit | None
     rotation_limit: SkelBoneRotationLimit | None
+    # Translation part of the bone's cumulative inverse offset (the inverse bind translation used when skinning).
+    # `None` means zero, which is what regular assets (vehicle bodies, props) have. Some assets, like the vehicle mods,
+    # store the inverse of the position of the bone they attach to (e.g. `-boot` position), so it can't be derived from
+    # the bone transforms and must be preserved to not displace the skinned mesh in game.
+    # Only supported by the native (binary) provider, CodeWalker XML has no equivalent field.
+    inverse_offset: Vector | None = None
 
 
 @dataclass(slots=True)
